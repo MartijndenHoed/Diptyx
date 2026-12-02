@@ -335,7 +335,7 @@ void FavoritesFolderElement::initChildren() {
         elementDescription = "Books: " + std::to_string(favoriteCount);
         elementName = "Favorite Books";
         if(selectedChildIndex>children.size()-1) selectedChildIndex = children.size()-1;
-        if(children.size()==0) selectedChildIndex==0;
+        if(children.size()==0) selectedChildIndex=0;
 }
 
 void HorizontalMenuElement::renderIcon(int y, bool highlight)
