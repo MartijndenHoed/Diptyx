@@ -1,6 +1,6 @@
 #include <htmlParser.h>
 #include <esp_log.h>
-#include "Device.h"
+#include "device.h"
 
 //This code is a heavily modified version of Atomic 14's Epub reader
 static const char *TAG = "HTML Parser";
