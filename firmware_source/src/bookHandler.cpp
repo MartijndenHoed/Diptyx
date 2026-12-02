@@ -6,6 +6,7 @@
 #include "nvs_flash.h"
 #include <string>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <algorithm>
 #include "device.h"
@@ -676,8 +677,19 @@ void BookHandler::listBooks(void)
 
     std::function<void(const std::string&)> scanDirectory;
 
+    // A damaged filesystem can present a directory as its own descendant, so skip any
+    // directory whose first cluster has been seen already.
+    std::set<uint32_t> scannedClusters;
+
     scanDirectory = [&](const std::string& directoryPath)
     {
+        uint32_t cluster = dev.sd ? dev.sd->directoryCluster(directoryPath) : 0;
+        if (cluster && !scannedClusters.insert(cluster).second)
+        {
+            ESP_LOGE(TAG, "Not scanning %s: already scanned (cluster %lu); the filesystem may be damaged",
+                     directoryPath.c_str(), cluster);
+            return;
+        }
         DIR* dir = opendir(directoryPath.c_str());
 
         if (dir == nullptr)
