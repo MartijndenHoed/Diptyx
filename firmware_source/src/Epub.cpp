@@ -249,11 +249,12 @@ while (cover)
         ncxByMediaType = href;
     }
 
+    // The properties attribute is a space-separated list, such as "nav scripted".
     const char* value = item->Attribute("properties");
-
-    if (value && strcmp(value,"nav")==0)
+    if (value)
     {
-        m_nav_item = href;
+        std::string properties = std::string(" ") + value + " ";
+        if (properties.find(" nav ") != std::string::npos) m_nav_item = href;
     }
 
     item = item->NextSiblingElementIgnoreNamespace("item");
