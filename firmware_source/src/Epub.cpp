@@ -222,7 +222,9 @@ while (cover)
   // create a mapping from id to file name
   auto item = manifest->FirstChildElementIgnoreNamespace("item");
   std::map<std::string, std::string> items;
-  std::string tocID;
+  // EPUB 2 names the NCX in the spine's toc attribute, which many books omit. Without it,
+  // the NCX is found by its media type.
+  std::string ncxByMediaType;
 
   while (item)
   {
@@ -240,6 +242,12 @@ while (cover)
     //   m_toc_ncx_item = href;
     // }
     items[item_id] = href;
+
+    const char* mediaType = item->Attribute("media-type");
+    if (mediaType && strcmp(mediaType, "application/x-dtbncx+xml") == 0 && ncxByMediaType.empty())
+    {
+        ncxByMediaType = href;
+    }
 
     const char* value = item->Attribute("properties");
 
@@ -269,9 +277,9 @@ while (cover)
           m_toc_ncx_item = it->second;
       }
   }
-  else
+  if (m_toc_ncx_item.empty())
   {
-    ESP_LOGE(TAG, "Missing toc attribute");
+    m_toc_ncx_item = ncxByMediaType;
   }
   
   // read the spine
