@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "esp_app_desc.h"
 #include <string>
 #include <map>
 #include <set>
@@ -124,6 +125,7 @@ Book::Book(const Book& other)
     this->currentPage = other.currentPage;
     this->renderSettings = other.renderSettings;
     this->wordCount = other.wordCount;
+    this->parseFingerprint = other.parseFingerprint;
 }
 
 Book::~Book()
@@ -189,6 +191,7 @@ std::string Book::toJSON() const {
     cJSON_AddNumberToObject(root, "currentPageElementIndex", currentPageElementIndex);
     cJSON_AddNumberToObject(root, "currentPage", currentPage);
     cJSON_AddNumberToObject(root, "badParse", badParse);
+    cJSON_AddStringToObject(root, "parseFingerprint", parseFingerprint.c_str());
     cJSON_AddNumberToObject(root, "favorite", favorite);
     cJSON_AddNumberToObject(root, "wordCount", wordCount);
 
@@ -268,6 +271,7 @@ Book *Book::fromJSON(const std::string &json) {
     cJSON *jreadElement = cJSON_GetObjectItem(root, "currentPageElementIndex");
     cJSON *jrender = cJSON_GetObjectItem(root, "renderSettings");
     cJSON *jbadParse = cJSON_GetObjectItem(root, "badParse");
+    cJSON *jparseFingerprint = cJSON_GetObjectItem(root, "parseFingerprint");
     cJSON *jfavorite = cJSON_GetObjectItem(root, "favorite");
     cJSON *jbookMarks = cJSON_GetObjectItem(root, "bookMarks");
     cJSON *jcachedImages = cJSON_GetObjectItem(root, "cachedImages");
@@ -278,6 +282,7 @@ Book *Book::fromJSON(const std::string &json) {
     book->chapterCount = cJSON_IsNumber(jchapterCount) ? jchapterCount->valueint : 0;
     book->currentPage = cJSON_IsNumber(jread) ? jread->valueint : 0;
     book->badParse = cJSON_IsNumber(jbadParse) ? jbadParse->valueint : false;
+    book->parseFingerprint = cJSON_IsString(jparseFingerprint) ? jparseFingerprint->valuestring : "";
     book->favorite = cJSON_IsNumber(jfavorite) ? jfavorite->valueint : false;
     book->wordCount = cJSON_IsNumber(jwordCount) ? jwordCount->valueint : false;
 
@@ -647,6 +652,17 @@ void BookHandler::transferDataToFlash()
 }
 
 
+// A fingerprint of what parsing a book depended on: the firmware build, and the file's size
+// and modification time.
+static std::string parseFingerprint(const std::string &path)
+{
+    char firmware[9];
+    esp_app_get_elf_sha256(firmware, sizeof(firmware));
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0) return firmware;
+    return std::string(firmware) + ":" + std::to_string((long long)st.st_size) + ":" + std::to_string((long long)st.st_mtime);
+}
+
 void BookHandler::listBooks(void)
 {
     //if(authorList.empty()) authorList.emplace_back("Favorite books");
@@ -753,6 +769,19 @@ void BookHandler::listBooks(void)
             // Use the full path as the cache key to avoid filename collisions
             auto it = indexedBooks.find(fullPath);
 
+            // A failure cached by a different firmware version, or for a different copy of
+            // the file, gets another try.
+            auto staleFailure = [&](const Book *cached) {
+                return cached->badParse && cached->parseFingerprint != parseFingerprint(fullPath);
+            };
+            if (it != indexedBooks.end() && staleFailure(it->second))
+            {
+                ESP_LOGI(TAG, "Retrying earlier parse failure: %s", fullPath.c_str());
+                delete it->second;
+                indexedBooks.erase(it);
+                it = indexedBooks.end();
+            }
+
             if (it != indexedBooks.end())
             {
                 // Cached book exists
@@ -763,7 +792,7 @@ void BookHandler::listBooks(void)
             {
                 for (auto it = indexedBooks.begin(); it != indexedBooks.end(); it++)
                 {
-                    if(fileName == it->second->fileName)
+                    if(fileName == it->second->fileName && !staleFailure(it->second))
                     {
                         book = it->second;
                         Book* newBook = new Book(*book);
@@ -792,6 +821,7 @@ void BookHandler::listBooks(void)
                     );
 
                     book->badParse = true;
+                    book->parseFingerprint = parseFingerprint(fullPath);
 
                     this->bookList.push_back(book);
                     indexedBooks[fullPath] = book;
@@ -847,6 +877,7 @@ void BookHandler::listBooks(void)
                         book->title = fileName;
                         book->author = "error during parsing";
                         book->badParse = true;
+                        book->parseFingerprint = parseFingerprint(fullPath);
 
                         this->bookList.push_back(book);
                         indexedBooks[fullPath] = book;
