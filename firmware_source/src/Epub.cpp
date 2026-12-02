@@ -582,24 +582,27 @@ bool EpubParser::load(Book *activeBook)
   {
     return false;
   }
-  if(!m_toc_ncx_item.empty())
+  if (m_spine.empty())
   {
-    if (!parse_toc_ncx_file())
-    {
-      return false;
-    }
-  }
-  else if(!m_nav_item.empty())
-  {
-    if (!parse_nav_file())
-    {
-      return false;
-    }
-  }
-  else 
-  {
-    ESP_LOGE(TAG, "No ncx or nav file specified");
+    ESP_LOGE(TAG, "Empty spine");
     return false;
+  }
+  // The table of contents is only used for navigation, so a book without a usable one
+  // still opens, with an empty chapter list.
+  bool tocParsed = false;
+  if (!m_toc_ncx_item.empty())
+  {
+    tocParsed = parse_toc_ncx_file();
+  }
+  if (!tocParsed && !m_nav_item.empty())
+  {
+    m_toc.clear();
+    tocParsed = parse_nav_file();
+  }
+  if (!tocParsed)
+  {
+    m_toc.clear();
+    ESP_LOGW(TAG, "No usable table of contents in %s", m_path.c_str());
   }
   activeBook->author = get_author();
   activeBook->title = get_title();
