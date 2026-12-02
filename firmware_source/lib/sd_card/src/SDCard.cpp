@@ -7,6 +7,8 @@
 #include "esp_vfs_fat.h"
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "SDCard.h"
 
@@ -42,12 +44,19 @@ SDCard::SDCard(const char *mount_point,
     slot_config.gpio_cd = GPIO_NUM_NC;
     slot_config.gpio_wp = GPIO_NUM_NC;
 
-    // Mount filesystem
-    ret = esp_vfs_fat_sdmmc_mount(m_mount_point.c_str(),
-                                  &host,
-                                  &slot_config,
-                                  &mount_config,
-                                  &m_card);
+    // Mount filesystem. After a reset the card may still be busy with a command
+    // from before it, and the first attempt times out; a failed mount releases
+    // the host, so each attempt starts from scratch
+    for (int attempt = 1; attempt <= 5; attempt++) {
+        ret = esp_vfs_fat_sdmmc_mount(m_mount_point.c_str(),
+                                      &host,
+                                      &slot_config,
+                                      &mount_config,
+                                      &m_card);
+        if (ret == ESP_OK) break;
+        ESP_LOGW(TAG, "Mount attempt %d failed (%s)", attempt, esp_err_to_name(ret));
+        vTaskDelay(pdMS_TO_TICKS(100 * attempt));
+    }
 
     if (ret != ESP_OK) {
         if (ret == ESP_FAIL) {
