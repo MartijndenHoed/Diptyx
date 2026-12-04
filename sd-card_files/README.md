@@ -1,4 +1,4 @@
-Welcome to to your Diptyx E-reader!
+Welcome to your Diptyx E-reader!
 For the terms and conditions and safety information, refer to the built-in manual and included booklet.
 
 The basic file structure is as follows:
