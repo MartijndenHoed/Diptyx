@@ -40,10 +40,11 @@ private:
   // the base path for items in the EPUB file
   std::string m_base_path;
   // find the path for the content.opf file
-  bool find_content_opf_file(ZipFile &zip, std::string &content_opf_file);
-  bool parse_content_opf(ZipFile &zip, std::string &content_opf_file);
-  bool parse_toc_ncx_file(ZipFile &zip);
-  bool parse_nav_file(ZipFile &zip);
+  bool find_content_opf_file(std::string &content_opf_file);
+  bool parse_content_opf(std::string &content_opf_file);
+  bool parse_toc_ncx_file();
+  bool parse_nav_file();
+  ZipFile zip;
 
 public:
   EpubParser(const std::string& m_path);

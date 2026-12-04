@@ -74,6 +74,7 @@ void Device::saveSettings() {
     cJSON_AddNumberToObject(device, "sunlightFullRefresh", deviceSettings.sunlightFullRefresh);
     cJSON_AddNumberToObject(device, "vcomLeft", deviceSettings.vcomLeft);
     cJSON_AddNumberToObject(device, "vcomRight", deviceSettings.vcomRight);
+    cJSON_AddNumberToObject(device, "doubleTap", deviceSettings.doubleTapActive);
     cJSON_AddNumberToObject(device, "bookSortingMethod", static_cast<int> (deviceSettings.bookSortingMethod));
     cJSON_AddItemToObject(root, "deviceSettings", device);
 
@@ -184,6 +185,8 @@ void Device::loadSettings() {
                     deviceSettings.vcomLeft = j->valueint;
                 if ((j = cJSON_GetObjectItem(device, "vcomRight")) && cJSON_IsNumber(j))
                     deviceSettings.vcomRight = j->valueint;
+                if ((j = cJSON_GetObjectItem(device, "doubleTap")) && cJSON_IsNumber(j))
+                    deviceSettings.doubleTapActive = j->valueint;
                 if ((j = cJSON_GetObjectItem(device, "bookSortingMethod")) && cJSON_IsNumber(j))
                     deviceSettings.bookSortingMethod = static_cast<BookSortingMethod> (j->valueint);
                 }
@@ -316,6 +319,22 @@ void Device::clearButtonLatches()
     }
 }
 
+void Device::monitorDoubleTap(int buttonPin)
+{
+    monitoringDoubleTap = true;
+    doubleTapPin = buttonPin;
+    doubleTapDetected = false;
+    doubleTapStart = esp_timer_get_time();
+    //ESP_LOGI("Device", "activated double tap at: %d: ", doubleTapStart);
+}
+
+void Device::clearDoubleTap()
+{
+    monitoringDoubleTap = false;
+    doubleTapDetected = false;
+    //ESP_LOGI("Device", "stopped doubletap");
+}
+
 void Device::pollButtons()
 {
     for (int i = 0; i < NUM_BUTTONS; i++) {
@@ -325,14 +344,24 @@ void Device::pollButtons()
         if(buttonPress && int(esp_timer_get_time())>this->latchTimeOut)
         {
             //if(buttonLatchedStates[button_pins[i]]==false) buzz();
-            
+            int time = esp_timer_get_time();
+            if(monitoringDoubleTap && button_pins[i]==doubleTapPin && time-doubleTapStart < 300000 && Device::getInstance().deviceSettings.doubleTapActive) 
+            {
+                doubleTapDetected = true;
+                //ESP_LOGI("Device", "detected double tap at: %d delta: %d", time, time-doubleTapStart);
+            }
+            // if(monitoringDoubleTap && button_pins[i]==doubleTapPin && Device::getInstance().deviceSettings.doubleTapActive) 
+            // {
+            //     doubleTapDetected = true;
+            //     ESP_LOGI("Device", "maybe double tap at: %d delta: %d", time, time-doubleTapStart);
+            // }
             buttonLatchedStates[button_pins[i]]=true;
 
             ESP_LOGI("Device", "Button press detected: %d: ", button_pins[i]);
-            ESP_LOGI("Device", "current Time: %d", int(esp_timer_get_time()));
-            ESP_LOGI("Device", "set Time: %d", latchTimeOut);
+            //ESP_LOGI("Device", "current Time: %d", int(esp_timer_get_time()));
+            //ESP_LOGI("Device", "set Time: %d", latchTimeOut);
             buzz();
-            ESP_LOGI("Device", "Current latch state: %d",buttonLatchedStates[button_pins[i]]);
+            //ESP_LOGI("Device", "Current latch state: %d",buttonLatchedStates[button_pins[i]]);
             vTaskDelay(pdMS_TO_TICKS(20));
         }
     }
@@ -399,6 +428,7 @@ void Device::displayOffScreen(std::string message)
         //ESP_LOGI(TAG, "data: %s",simpleReader->epub->get_path().c_str());
         renderer->framebuffer = reader->leftPageFrameBuffer; //set the renderer framebuffer to the current left page, just in case the cover can't be loaded
         Image cover_image = Image(simpleReader->fileParser->getCoverImagePath(),simpleReader->fileParser->getPath());
+        //still need to pass the zip archive here
         cover_image.prepare();
         cover_image.decodeAndScale(EPD_HEIGHT,EPD_WIDTH);
         cover_image.floydSteinbergDither();

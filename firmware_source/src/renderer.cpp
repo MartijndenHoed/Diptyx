@@ -532,6 +532,19 @@ void Renderer::drawText(int x, int y, int* text, int text_length, int size, bool
     }
 }
 
+void Renderer::drawText(int x, int y, int* text, int text_length, int size, bool* boldMask,bool* italicsMask,bool color)
+{
+    bool bold=false;
+    bool italics=false;
+    int currentCharacterX = x;
+    for(int i=0;i<text_length;i++)
+    {   
+        if(boldMask) bold=boldMask[i];
+        if(italicsMask) italics=italicsMask[i];
+        currentCharacterX += this->drawCharacter(currentCharacterX,y,text[i],bold,italics,size,color);
+    }
+}
+
 void Renderer::drawText(int x, int y, int* text, int text_length, int size, bool bold,bool italics)
 {
     int currentCharacterX = x;
@@ -675,7 +688,11 @@ void Renderer::drawPageOverlay(unsigned char* framebuffer,int currentPage,int to
     {
         textArray[i] = static_cast<int>(pageString[i]);
     }
-    this->drawText(coordx,coordy,textArray,pageStringLength,1,nullptr,nullptr);
+    this->drawText(coordx-1,coordy,textArray,pageStringLength,1,nullptr,nullptr,false);
+    this->drawText(coordx+1,coordy,textArray,pageStringLength,1,nullptr,nullptr,false);
+    this->drawText(coordx,coordy-1,textArray,pageStringLength,1,nullptr,nullptr,false);
+    this->drawText(coordx,coordy+1,textArray,pageStringLength,1,nullptr,nullptr,false);
+    this->drawText(coordx,coordy,textArray,pageStringLength,1,nullptr,nullptr,true);
     free(textArray);
 }
 
@@ -699,12 +716,43 @@ void Renderer::drawBattery(unsigned char* framebuffer,int level)
     int coordx = EPD_HEIGHT - GLYPH_WIDTH/2 -  (GLYPH_WIDTH*(voltageStringLength/2+1));
     int coordy = 0;
     if (Device::getInstance().deviceSettings.displayBattery) {
-        if(Device::getInstance().usb_state==Device::usbState::Charging || Device::getInstance().usb_state==Device::usbState::Query) this->drawCharacter(coordx-GLYPH_WIDTH,coordy,128268);
-        else if(level>20) this->drawCharacter(coordx-GLYPH_WIDTH,coordy,128267);
-        else this->drawCharacter(coordx-GLYPH_WIDTH,coordy,129707);
+        if(Device::getInstance().usb_state==Device::usbState::Charging || Device::getInstance().usb_state==Device::usbState::Query) 
+        {
+            this->drawCharacter(coordx-GLYPH_WIDTH-1,coordy,128268,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH+1,coordy,128268,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy-1,128268,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy+1,128268,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy,128268);
+        }
+        else if(level>20) 
+        {
+            this->drawCharacter(coordx-GLYPH_WIDTH-1,coordy,128267,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH+1,coordy,128267,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy-1,128267,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy+1,128267,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy,128267);
+
+        }
+        else 
+        {
+            this->drawCharacter(coordx-GLYPH_WIDTH-1,coordy,129707,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH+1,coordy,129707,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy-1,129707,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy+1,129707,false,false,1,false);
+            this->drawCharacter(coordx-GLYPH_WIDTH,coordy,129707);
+
+        }
+        this->drawString(coordx-1,coordy,voltageString,1,false,false,false);
+        this->drawString(coordx+1,coordy,voltageString,1,false,false,false);
+        this->drawString(coordx,coordy-1,voltageString,1,false,false,false);
+        this->drawString(coordx,coordy+1,voltageString,1,false,false,false);
         this->drawString(coordx,coordy,voltageString,1,false,false);
     }
     if(Device::getInstance().deviceSettings.sunlightMode) {
+        this->drawCharacter(GLYPH_WIDTH-1,coordy,9788,false,false,1,false);
+        this->drawCharacter(GLYPH_WIDTH+1,coordy,9788,false,false,1,false);
+        this->drawCharacter(GLYPH_WIDTH,coordy-1,9788,false,false,1,false);
+        this->drawCharacter(GLYPH_WIDTH,coordy+1,9788,false,false,1,false);
         this->drawCharacter(GLYPH_WIDTH,coordy,9788);
     }
 }
@@ -736,7 +784,7 @@ void Renderer::drawScreen(bool screenID)
     epd.DisplayPicture(screenID, this->framebuffer);
 }
 
-void Renderer::drawImage(Image image,int startX, int startY)
+void Renderer::drawImage(Image& image,int startX, int startY)
 {
     if (image.imageData.empty() || image.imageWidth == 0 || image.imageHeight == 0) {
     ESP_LOGE(TAG, "No image data available for drawing");

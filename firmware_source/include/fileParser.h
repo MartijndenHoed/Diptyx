@@ -8,7 +8,7 @@
 class FileParser {
 public:
     FileParser(const std::string& path);
-    ~FileParser();
+    virtual ~FileParser() = default;;
     virtual bool load(Book *activeBook) = 0;
     virtual bool renderPageToBuffers(int pageNumber, unsigned char *leftScreenBuffer, unsigned char *rightScreenBuffer, int pageCacheIndex=1) = 0;
     virtual bool indexChapters() = 0;
@@ -16,6 +16,7 @@ public:
     virtual int getCurrentChapter(int currentPage) = 0;
     virtual int getCurrentPageInChapter(int currentPage) = 0;
     int getCurrentPageAbsolute(int chapter, int page);
+    virtual bool blockPageOverlay();
 
     virtual int getTOCLength() = 0;
     virtual int getChapterIndexFromTOCindex(int TOCitemIndex) = 0;

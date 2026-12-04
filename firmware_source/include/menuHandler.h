@@ -24,6 +24,8 @@ class MenuHandler
         void downButtonAction();
         void rightPageAction();
         void leftPageAction();
+        void doubleTapDownAction();
+        void doubleTapUpAction();
 
         void SetBookElementActive(Book* book);
         void layoutLibraryMenu();

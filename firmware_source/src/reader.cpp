@@ -79,6 +79,7 @@ void Reader::doWhileListening(std::function<void()> func)
     if(Device::getInstance().buttonLatchedStates[PAGE_LEFT_BUTTON])  { leftPageAction(); return; }
     if(Device::getInstance().buttonLatchedStates[ARROW_DOWN_BUTTON]) { downButtonAction(); return; }
     if(Device::getInstance().buttonLatchedStates[ARROW_UP_BUTTON])   { upButtonAction(); return; }
+    Device::getInstance().clearDoubleTap();
     Device::getInstance().clearButtonLatches();
     Device::getInstance().setLatchTimeOut(100000);
 }
@@ -107,7 +108,7 @@ void Reader::openPage()
     renderPages(leftPageFrameBuffer, rightPageFrameBuffer,1);
     if((imagePreviouslyPresent!=fileParser->pageImagePresent[1]) || fileParser->pageImagePresent[1]) renderer->epd.forceRefresh();
     imagePreviouslyPresent=fileParser->pageImagePresent[1];
-    renderer->drawBattery(rightPageFrameBuffer,Device::getInstance().getBatteryPercentage());
+    if(!fileParser->blockPageOverlay()) renderer->drawBattery(rightPageFrameBuffer,Device::getInstance().getBatteryPercentage());
     this->renderer->epd.DisplayPictureBoth(
         leftPageFrameBuffer,
         rightPageFrameBuffer,
@@ -168,7 +169,7 @@ void Reader::nextPage()
     book->currentPage += 2;
 
 
-    renderer->drawBattery(rightPageFrameBufferNext,Device::getInstance().getBatteryPercentage());
+    if(!fileParser->blockPageOverlay()) renderer->drawBattery(rightPageFrameBufferNext,Device::getInstance().getBatteryPercentage());
     ESP_LOGI(TAG, "image present array: %d %d %d",
          static_cast<int>(fileParser->pageImagePresent[0]),
          static_cast<int>(fileParser->pageImagePresent[1]),
@@ -227,7 +228,7 @@ void Reader::prevPage()
     if(book->currentPage>=2)
     {
         book->currentPage -= 2;
-        renderer->drawBattery(rightPageFrameBufferPrevious,Device::getInstance().getBatteryPercentage());
+        if(!fileParser->blockPageOverlay()) renderer->drawBattery(rightPageFrameBufferPrevious,Device::getInstance().getBatteryPercentage());
         ESP_LOGI(TAG, "image present array: %d %d %d",
          static_cast<int>(fileParser->pageImagePresent[0]),
          static_cast<int>(fileParser->pageImagePresent[1]),
@@ -368,15 +369,21 @@ void Reader::upButtonAction()
     }
     else if(state==State::BookMarkMenu)
     {
-                    ESP_LOGI(TAG, "element index %d", bookMarkMenuHandler->currentVerticalElementIndex);
-            ESP_LOGI(TAG, "max elements %d",bookMarkMenuHandler->maxVerticalElements);
-        if(bookMarkMenuHandler->currentVerticalElementIndex<bookMarkMenuHandler->maxVerticalElements)
-        {
-            //Device::buzz();
+            //         ESP_LOGI(TAG, "element index %d", bookMarkMenuHandler->currentVerticalElementIndex);
+            // ESP_LOGI(TAG, "max elements %d",bookMarkMenuHandler->maxVerticalElements);
+        // if(bookMarkMenuHandler->currentVerticalElementIndex<bookMarkMenuHandler->maxVerticalElements)
+        // {
+        //     //Device::buzz();
 
-            bookMarkMenuHandler->currentVerticalElementIndex+=1;
-            doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
-        }
+        //     bookMarkMenuHandler->currentVerticalElementIndex+=1;
+        //     doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
+        // }
+        if(Device::getInstance().doubleTapDetected) bookMarkMenuHandler->currentVerticalElementIndex+=bookMarkMenuHandler->maxVerticalElements/10;
+        else bookMarkMenuHandler->currentVerticalElementIndex+=1;
+        if(bookMarkMenuHandler->currentVerticalElementIndex>bookMarkMenuHandler->maxVerticalElements) bookMarkMenuHandler->currentVerticalElementIndex-=bookMarkMenuHandler->maxVerticalElements;
+        Device::getInstance().clearDoubleTap();
+        Device::getInstance().monitorDoubleTap(ARROW_UP_BUTTON);
+        doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
     }
 }
 
@@ -396,16 +403,20 @@ void Reader::downButtonAction()
         //Device::buzz();
         // if(bookMarkMenuHandler->selectedBookMarkIndex<  static_cast<int>(book->bookMarks.size())-1) bookMarkMenuHandler->selectedBookMarkIndex++;
         // bookMarkMenuHandler->drawMenu();
-        if(bookMarkMenuHandler->currentVerticalElementIndex<=0)
+        if(bookMarkMenuHandler->menuElements[bookMarkMenuHandler->currentMenuElementIndex].ID==BookMarkMenuHandler::MenuElementID::GotoChapter || bookMarkMenuHandler->menuElements[bookMarkMenuHandler->currentMenuElementIndex].ID==BookMarkMenuHandler::MenuElementID::GotoMark)
+        {
+            if(Device::getInstance().doubleTapDetected) bookMarkMenuHandler->currentVerticalElementIndex-=bookMarkMenuHandler->maxVerticalElements/10;
+            else bookMarkMenuHandler->currentVerticalElementIndex-=1;
+            if(bookMarkMenuHandler->currentVerticalElementIndex<0) bookMarkMenuHandler->currentVerticalElementIndex+=bookMarkMenuHandler->maxVerticalElements+1;
+            Device::getInstance().clearDoubleTap();
+            Device::getInstance().monitorDoubleTap(ARROW_DOWN_BUTTON);
+            doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
+        }
+        else
         {
             state = State::Reading;
             delete bookMarkMenuHandler;
             openPage();
-        }
-        else
-        {
-            bookMarkMenuHandler->currentVerticalElementIndex-=1;
-            doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
         }
 
     }
@@ -416,6 +427,17 @@ void Reader::leftPageAction()
 {
     if(state==State::Reading)
     {
+        int pressTimer = 0;
+        while(!gpio_get_level(PAGE_LEFT_BUTTON))
+        {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            pressTimer += 10;
+            if(pressTimer>500)
+            {
+                prevChapter();
+                return;
+            }
+        }
         //Device::buzz();
         prevPage();
         //Device::getInstance().bookHandler->saveBook(book);
@@ -435,6 +457,17 @@ void Reader::rightPageAction()
 {
     if(state==State::Reading)
     {
+        int pressTimer = 0;
+        while(!gpio_get_level(PAGE_RIGHT_BUTTON))
+        {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            pressTimer += 10;
+            if(pressTimer>500)
+            {
+                nextChapter();
+                return;
+            }
+        }
         //Device::buzz();
         nextPage();
         //Device::getInstance().bookHandler->saveBook(book);
@@ -541,7 +574,7 @@ void Reader::middleButtonAction()
             //this->renderer->epd.DisplayPictureBoth(leftPageFrameBuffer,rightPageFrameBuffer);
             Device::getInstance().saveSettings();
             renderer->epd.forceRefresh();
-            renderer->drawBattery(rightPageFrameBuffer,Device::getInstance().getBatteryPercentage());
+            if(!fileParser->blockPageOverlay()) renderer->drawBattery(rightPageFrameBuffer,Device::getInstance().getBatteryPercentage());
             doWhileListening([&]() {bookMarkMenuHandler->drawMenu();});
         }
         else if(bookMarkMenuHandler->menuElements[bookMarkMenuHandler->currentMenuElementIndex].ID==BookMarkMenuHandler::MenuElementID::GotoMark)

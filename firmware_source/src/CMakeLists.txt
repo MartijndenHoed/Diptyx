@@ -5,9 +5,8 @@ FILE(GLOB_RECURSE app_sources ${CMAKE_SOURCE_DIR}/src/*.cpp)
 idf_component_register(
     SRCS ${app_sources}
     INCLUDE_DIRS "." "../include"
-    REQUIRES esp_tinyusb
+    REQUIRES esp_tinyusb esp-dsp
 )
-
 
 # Embed unifont.hex binary data
 target_add_binary_data(${COMPONENT_TARGET} "fonts/unifont.hex" BIN)

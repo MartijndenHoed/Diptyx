@@ -116,6 +116,65 @@ struct JpegContext {
     OutCtx out;
 };
 
+static int jpegDrawDiscard(JPEGDRAW* pDraw)
+{
+    return 1;
+}
+
+struct JpegDecodeContext {
+    uint8_t* output;
+    int width;
+    int height;
+};
+
+static int jpegDrawCallback(JPEGDRAW* pDraw)
+{
+    if (!pDraw || !pDraw->pPixels || !pDraw->pUser || pDraw->iBpp != 8) {
+        return 0; // Abort decoding
+    }
+
+    auto* ctx = static_cast<JpegDecodeContext*>(pDraw->pUser);
+    auto* src = reinterpret_cast<const uint8_t*>(pDraw->pPixels);
+
+    // iWidth is the source row stride. iWidthUsed is the valid width
+    // of the block, which can be smaller at the right edge.
+    for (int y = 0; y < pDraw->iHeight; ++y) {
+        const int dstY = pDraw->y + y;
+
+        if (dstY < 0 || dstY >= ctx->height) {
+            continue;
+        }
+
+        const int dstX = pDraw->x;
+        if (dstX >= ctx->width) {
+            continue;
+        }
+
+        const int copyWidth =
+            (dstX < 0)
+                ? (pDraw->iWidthUsed + dstX)
+                : pDraw->iWidthUsed;
+
+        const int srcX = (dstX < 0) ? -dstX : 0;
+        const int actualWidth =
+            (copyWidth < ctx->width - (dstX < 0 ? 0 : dstX))
+                ? copyWidth
+                : ctx->width - (dstX < 0 ? 0 : dstX);
+
+        if (actualWidth <= 0) {
+            continue;
+        }
+
+        memcpy(
+            ctx->output + dstY * ctx->width + (dstX < 0 ? 0 : dstX),
+            src + y * pDraw->iWidth + srcX,
+            actualWidth
+        );
+    }
+
+    return 1; // Continue decoding
+}
+
 Image::Image(std::string imagePath, std::string basePath)
 : imagePath(std::move(imagePath)), basePath(std::move(basePath))
 {}
@@ -195,45 +254,84 @@ void Image::prepare()
             fread(data, 1, size, file);
             fclose(file);
         } else {
-            ZipFile zip(basePath.c_str());
-            data = (char*)zip.read_file_to_memory(imagePath.c_str(), &size);
-            if (!data || size < minSize) {
-                return false;
+            
+            if(zip==nullptr) 
+            {
+                zipOwned = true;
+                zip = new ZipFile(basePath.c_str());
             }
+                data = (char*)zip->read_file_to_memory(imagePath.c_str(), &size);
+                if (!data || size < minSize) {
+                    return false;
+                }
         }
         return true;
     };
 
+    // // ============================
+    // // JPEG
+    // // ============================
+    // if (format == ImageFormat::JPEG) {
+    //     constexpr size_t WORK_BUF_SIZE = 8000;
+    //     uint8_t work_buf[WORK_BUF_SIZE];
+    //     JDEC jd;
+
+    //     if (!loadData(256)) {
+    //         ESP_LOGE(TAG, "Failed to load JPEG header");
+    //         return;
+    //     }
+
+    //     JpegContext ctx {
+    //         { reinterpret_cast<const uint8_t*>(data), size, 0 },
+    //         { nullptr, 0, 0 }
+    //     };
+
+    //     JRESULT res = jd_prepare(&jd, in_func, work_buf, WORK_BUF_SIZE, &ctx);
+    //     free(data);
+
+    //     if (res != JDR_OK) {
+    //         ESP_LOGE(TAG, "JPEG prepare failed: %d", res);
+    //         return;
+    //     }
+
+    //     imageWidth  = jd.width;
+    //     imageHeight = jd.height;
+
+    //     ESP_LOGI(TAG, "JPEG dimensions: %dx%d", imageWidth, imageHeight);
+    //     return;
+    // }
+
     // ============================
-    // JPEG
-    // ============================
+// JPEG
+// ============================
     if (format == ImageFormat::JPEG) {
-        constexpr size_t WORK_BUF_SIZE = 4096;
-        uint8_t work_buf[WORK_BUF_SIZE];
-        JDEC jd;
 
         if (!loadData(256)) {
-            ESP_LOGE(TAG, "Failed to load JPEG header");
+            ESP_LOGE(TAG, "Failed to load JPEG");
             return;
         }
 
-        JpegContext ctx {
-            { reinterpret_cast<const uint8_t*>(data), size, 0 },
-            { nullptr, 0, 0 }
-        };
+        JPEGDEC jpeg;
 
-        JRESULT res = jd_prepare(&jd, in_func, work_buf, WORK_BUF_SIZE, &ctx);
+        if (!jpeg.openRAM(
+                reinterpret_cast<uint8_t*>(data),
+                static_cast<int>(size),
+                jpegDrawDiscard)) {
+
+            ESP_LOGE(TAG, "JPEGDEC open failed");
+            free(data);
+            return;
+        }
+
+        imageWidth  = jpeg.getWidth();
+        imageHeight = jpeg.getHeight();
+
+        ESP_LOGI(TAG, "JPEG dimensions: %dx%d",
+                imageWidth, imageHeight);
+
+        jpeg.close();
         free(data);
 
-        if (res != JDR_OK) {
-            ESP_LOGE(TAG, "JPEG prepare failed: %d", res);
-            return;
-        }
-
-        imageWidth  = jd.width;
-        imageHeight = jd.height;
-
-        ESP_LOGI(TAG, "JPEG dimensions: %dx%d", imageWidth, imageHeight);
         return;
     }
 
@@ -279,6 +377,7 @@ void Image::prepare()
 
 void Image::decodeAndScale(int targetW, int targetH)
 {
+    format = detectFormat(imagePath);
     switch (format) {
         case ImageFormat::JPEG:
             decodeJPEGAndScale(targetW, targetH);
@@ -293,17 +392,12 @@ void Image::decodeAndScale(int targetW, int targetH)
     }
 }
 
+
 void Image::decodeJPEGAndScale(int targetW, int targetH)
 {
-    constexpr size_t WORK_BUF_SIZE = 32000;
-    static uint8_t work_buf[WORK_BUF_SIZE];
-
-    JDEC jd;
-    JRESULT res;
-
-    char* data = nullptr;
+    uint8_t* data = nullptr;
     size_t size = 0;
-
+ESP_LOGI(TAG, "timestamp 01 %d %d",1,esp_timer_get_time());
     // ---------- Load JPEG ----------
     if (basePath.empty()) {
         FILE* file = fopen(imagePath.c_str(), "rb");
@@ -316,86 +410,228 @@ void Image::decodeJPEGAndScale(int targetW, int targetH)
         size = ftell(file);
         fseek(file, 0, SEEK_SET);
 
-        data = (char*)malloc(size);
+        if (size == 0 || size > static_cast<size_t>(INT_MAX)) {
+            ESP_LOGE(TAG, "Invalid JPEG file size: %zu", size);
+            fclose(file);
+            return;
+        }
+
+        data = static_cast<uint8_t*>(malloc(size));
         if (!data) {
             ESP_LOGE(TAG, "JPEG malloc failed (%zu bytes)", size);
             fclose(file);
             return;
         }
 
-        fread(data, 1, size, file);
-        fclose(file);
-    } else {
-        ZipFile zip(basePath.c_str());
-        data = (char*)zip.read_file_to_memory(imagePath.c_str(), &size);
-        if (!data) {
-            ESP_LOGE(TAG, "JPEG read from zip failed");
+        if (fread(data, 1, size, file) != size) {
+            ESP_LOGE(TAG, "Failed to read JPEG");
+            free(data);
+            fclose(file);
             return;
         }
+
+        fclose(file);
+    } else {
+            if(zip==nullptr) 
+            {
+                zipOwned = true;
+                zip = new ZipFile(basePath.c_str());
+            }
+                data = zip->read_file_to_memory(imagePath.c_str(), &size);
+                if (!data || size == 0 || size > static_cast<size_t>(INT_MAX)) {
+                    ESP_LOGE(TAG, "JPEG read from zip failed or invalid size");
+                    free(data);
+                    return;
+                }
     }
+ESP_LOGI(TAG, "timestamp 02 %d %d",1,esp_timer_get_time());
+    // ---------- Open JPEG ----------
+    JPEGDEC jpeg;
 
-    std::vector<uint8_t> decodeBuffer;
-
-    JpegContext ctx {
-        { reinterpret_cast<const uint8_t*>(data), size, 0 },
-        { &decodeBuffer, 0, 0 }
-    };
-
-    // ---------- Prepare ----------
-    res = jd_prepare(&jd, in_func, work_buf, WORK_BUF_SIZE, &ctx);
-    if (res != JDR_OK) {
-        ESP_LOGE(TAG, "JPEG prepare failed: %d", res);
+    if (!jpeg.openRAM(data,
+            static_cast<int>(size),
+            jpegDrawCallback)) {
+        ESP_LOGE(TAG, "JPEGDEC open failed: %d", jpeg.getLastError());
         free(data);
         return;
     }
+ESP_LOGI(TAG, "timestamp 03 %d %d",1,esp_timer_get_time());
+    // Must be set AFTER openRAM().
+    jpeg.setPixelType(EIGHT_BIT_GRAYSCALE);
 
-    int srcW = jd.width;
-    int srcH = jd.height;
+    const int srcW = jpeg.getWidth();
+    const int srcH = jpeg.getHeight();
 
-    // ---------- Choose TJpgDec scale ----------
+    // ---------- Choose decoder scale ----------
+    // JPEGDEC uses option flags 0, 2, 4 and 8 for
+    // full, half, quarter and eighth resolution.
     int scale = 0;
+
     while (scale < 3 &&
            (srcW >> (scale + 1)) >= targetW &&
            (srcH >> (scale + 1)) >= targetH) {
         scale++;
     }
 
-    int outW = srcW >> scale;
-    int outH = srcH >> scale;
+    const int divisor = 1 << scale;
+    const int decodeOptions = (scale == 0) ? 0 : divisor;
+
+    // Account for partial blocks at the image edges.
+    const int outW = (srcW + divisor - 1) / divisor;
+    const int outH = (srcH + divisor - 1) / divisor;
 
     if (outW <= 0 || outH <= 0 ||
         outW > 10000 || outH > 10000 ||
-        (size_t)outW * outH > 4'000'000) {
+        static_cast<size_t>(outW) * outH > 4'000'000) {
         ESP_LOGE(TAG, "Invalid JPEG decode size %dx%d", outW, outH);
+        jpeg.close();
         free(data);
         return;
     }
-
+ESP_LOGI(TAG, "timestamp 05 %d %d",1,esp_timer_get_time());
     // ---------- Allocate output ----------
-    decodeBuffer.resize(outW * outH);
-    ctx.out.img_w = outW;
-    ctx.out.img_h = outH;
+    std::vector<uint8_t> decodeBuffer(outW * outH);
+
+    JpegDecodeContext ctx {
+        decodeBuffer.data(),
+        outW,
+        outH
+    };
+
+    jpeg.setUserPointer(&ctx);
+ESP_LOGI(TAG, "timestamp 06 %d %d",1,esp_timer_get_time());
+    // Keep decoder output blocks small to limit temporary memory use.
+    //jpeg.setMaxOutputSize(1);
 
     // ---------- Decode ----------
-    res = jd_decomp(&jd, out_func, scale);
+    const int result = jpeg.decode(0, 0, decodeOptions);
+    const int error = jpeg.getLastError();
+ESP_LOGI(TAG, "timestamp 07 %d %d",1,esp_timer_get_time());
+    jpeg.close();
     free(data);
 
-    if (res != JDR_OK) {
-        ESP_LOGE(TAG, "JPEG decode failed: %d", res);
+    if (!result) {
+        ESP_LOGE(TAG, "JPEG decode failed: %d", error);
         return;
     }
 
-    imageWidth  = outW;
+    imageWidth = outW;
     imageHeight = outH;
     imageData.swap(decodeBuffer);
-
+ESP_LOGI(TAG, "original scale: %dx%d (divisor=%d)",
+             imageWidth, imageHeight, divisor);
     // ---------- Optional final resize ----------
     if (imageWidth != targetW || imageHeight != targetH) {
         scaleImage(targetW, targetH);
     }
-
-    ESP_LOGI(TAG, "JPEG decoded %dx%d (scale=%d)", imageWidth, imageHeight, scale);
+ESP_LOGI(TAG, "timestamp 08 %d %d",1,esp_timer_get_time());
+    ESP_LOGI(TAG, "JPEG decoded %dx%d (scale=%d)",
+             imageWidth, imageHeight, scale);
 }
+
+// void Image::decodeJPEGAndScale(int targetW, int targetH)
+// {
+//     constexpr size_t WORK_BUF_SIZE = 64000;
+//     static uint8_t work_buf[WORK_BUF_SIZE];
+
+//     JDEC jd;
+//     JRESULT res;
+
+//     char* data = nullptr;
+//     size_t size = 0;
+
+//     // ---------- Load JPEG ----------
+//     if (basePath.empty()) {
+//         FILE* file = fopen(imagePath.c_str(), "rb");
+//         if (!file) {
+//             ESP_LOGE(TAG, "Could not open JPEG: %s", imagePath.c_str());
+//             return;
+//         }
+
+//         fseek(file, 0, SEEK_END);
+//         size = ftell(file);
+//         fseek(file, 0, SEEK_SET);
+
+//         data = (char*)malloc(size);
+//         if (!data) {
+//             ESP_LOGE(TAG, "JPEG malloc failed (%zu bytes)", size);
+//             fclose(file);
+//             return;
+//         }
+
+//         fread(data, 1, size, file);
+//         fclose(file);
+//     } else {
+//         ZipFile zip(basePath.c_str());
+//         data = (char*)zip.read_file_to_memory(imagePath.c_str(), &size);
+//         if (!data) {
+//             ESP_LOGE(TAG, "JPEG read from zip failed");
+//             return;
+//         }
+//     }
+
+//     std::vector<uint8_t> decodeBuffer;
+
+//     JpegContext ctx {
+//         { reinterpret_cast<const uint8_t*>(data), size, 0 },
+//         { &decodeBuffer, 0, 0 }
+//     };
+
+//     // ---------- Prepare ----------
+//     res = jd_prepare(&jd, in_func, work_buf, WORK_BUF_SIZE, &ctx);
+//     if (res != JDR_OK) {
+//         ESP_LOGE(TAG, "JPEG prepare failed: %d", res);
+//         free(data);
+//         return;
+//     }
+
+//     int srcW = jd.width;
+//     int srcH = jd.height;
+
+//     // ---------- Choose TJpgDec scale ----------
+//     int scale = 0;
+//     while (scale < 3 &&
+//            (srcW >> (scale + 1)) >= targetW &&
+//            (srcH >> (scale + 1)) >= targetH) {
+//         scale++;
+//     }
+
+//     int outW = srcW >> scale;
+//     int outH = srcH >> scale;
+
+//     if (outW <= 0 || outH <= 0 ||
+//         outW > 10000 || outH > 10000 ||
+//         (size_t)outW * outH > 4'000'000) {
+//         ESP_LOGE(TAG, "Invalid JPEG decode size %dx%d", outW, outH);
+//         free(data);
+//         return;
+//     }
+
+//     // ---------- Allocate output ----------
+//     decodeBuffer.resize(outW * outH);
+//     ctx.out.img_w = outW;
+//     ctx.out.img_h = outH;
+
+//     // ---------- Decode ----------
+//     res = jd_decomp(&jd, out_func, scale);
+//     free(data);
+
+//     if (res != JDR_OK) {
+//         ESP_LOGE(TAG, "JPEG decode failed: %d", res);
+//         return;
+//     }
+
+//     imageWidth  = outW;
+//     imageHeight = outH;
+//     imageData.swap(decodeBuffer);
+
+//     // ---------- Optional final resize ----------
+//     if (imageWidth != targetW || imageHeight != targetH) {
+//         scaleImage(targetW, targetH);
+//     }
+
+//     ESP_LOGI(TAG, "JPEG decoded %dx%d (scale=%d)", imageWidth, imageHeight, scale);
+// }
 
 
 void Image::decodePNGAndScale(int targetW, int targetH)
@@ -425,12 +661,17 @@ void Image::decodePNGAndScale(int targetW, int targetH)
         fread(data, 1, size, f);
         fclose(f);
     } else {
-        ZipFile zip(basePath.c_str());
-        data = (char*)zip.read_file_to_memory(imagePath.c_str(), &size);
-        if (!data) {
-            ESP_LOGE(TAG, "PNG read from zip failed");
-            return;
-        }
+            if(zip==nullptr) 
+            {
+                zipOwned = true;
+                zip = new ZipFile(basePath.c_str());
+            }
+                data = (char*)zip->read_file_to_memory(imagePath.c_str(), &size);
+                if (!data) {
+                    ESP_LOGE(TAG, "PNG read from zip failed");
+                    return;
+                }
+
     }
 
     // --- Output buffer ---
@@ -558,6 +799,7 @@ void Image::scaleImage(int targetW, int targetH) {
 
 
 void Image::floydSteinbergDither() {
+    ESP_LOGI(TAG, "timestamp 010 %d %d",1,esp_timer_get_time());
     if (imageData.empty() || imageWidth == 0 || imageHeight == 0) {
         ESP_LOGE(TAG, "No image data available for dithering");
         return;
@@ -609,5 +851,14 @@ void Image::floydSteinbergDither() {
         currLine.swap(nextLine);
         std::fill(nextLine.begin(), nextLine.end(), 0);
     }
+    ESP_LOGI(TAG, "timestamp 011 %d %d",1,esp_timer_get_time());
 }
 
+Image::~Image()
+{
+    if(zipOwned && zip!=nullptr)
+    {
+        delete zip;
+        zip = nullptr;
+    }
+}

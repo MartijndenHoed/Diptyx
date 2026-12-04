@@ -27,10 +27,13 @@ void MenuElement::renderElement()
     int i=0;
     if(selectedChildIndex<0) selectedChildIndex=0;
     if(children.size()==0) return;
+    pages.clear();
+    pages.push_back({});
 
     while(!endOfSelectedPageFound) //first we check on which page the selected element is
     {
         currentDisplayY += children[i]->getElementHeight() + 1;
+        pages.back().push_back(children[i]);
         
         if(i>=children.size()-1)
         {
@@ -55,6 +58,7 @@ void MenuElement::renderElement()
             {
                 displayElementStartindex = i+1;
                 currentDisplayY = 0;
+                pages.push_back({});
             }
         }
         i++;
@@ -78,50 +82,85 @@ void MenuElement::renderElement()
     }
 
     firstElementOnPage = (selectedChildIndex==displayElementStartindex);
-    lastElementOnPage = (selectedChildIndex==displayElementEndIndex-1);
+    lastElementOnPage = (selectedChildIndex==displayElementEndIndex-1);    
+}
 
+void MenuElement::nextPage()
+{
+    if (pages.empty() || selectedChildIndex < 0 ||
+        selectedChildIndex >= children.size())
+        return;
 
-    // const int maxVisible = MaxElementsPerPage; 
-    // int currentPage = selectedChildIndex / maxVisible;
-    // int startIndex = currentPage * maxVisible;
-    // int endIndex = std::min(startIndex + maxVisible, (int)children.size());
-    // int lowestY = 0;
+    for (size_t i = 0; i < pages.size(); i++)
+    {
+        auto& page = pages[i];
 
-    // // Draw visible children
-    // for (int i = endIndex-1; i >= startIndex;  i--) {
-    //     int localIndex = i - startIndex; // position within page
-    //     int y = EPD_WIDTH - ((localIndex + 1.5) * 5 * GLYPH_HEIGHT);
-    //     if(i==endIndex-1) lowestY = y;
-    //     if(startIndex>0) y -= 2 * GLYPH_HEIGHT;
+        for (size_t j = 0; j < page.size(); j++)
+        {
+            if (page[j] == children[selectedChildIndex])
+            {
+                // If on the last page, select its last element
+                if(firstElementOnPage) return;
+                if (pages[i].back()==children.back())
+                {
+                    selectedChildIndex = children.size() - 1;
+                }
+                // Otherwise, select the first element of the next page
+                else
+                {
+                    auto it = std::find(children.begin(), children.end(),
+                                        pages[i].back());
 
-    //     children[i]->renderIcon(y,selectedChildIndex == i);
+                    if (it != children.end())
+                        selectedChildIndex = std::distance(children.begin(), it)+1;
+                }
 
-    //     // Draw arrow for currently selected item
-    // }
+                return;
+            }
+        }
+    }
+}
 
-    // Show up arrow if there are items above
-    // if (startIndex > 0) {
-    //     renderer->drawCharacter(
-    //         EPD_HEIGHT / 2- GLYPH_WIDTH,       // x pos
-    //         EPD_WIDTH - GLYPH_HEIGHT * 5, // near top
-    //         8593, // ↑
-    //         true, false, 2, true
-    //     );
-    // }
+void MenuElement::prevPage()
+{
+    if (pages.empty() || selectedChildIndex < 0 ||
+        selectedChildIndex >= children.size())
+        return;
 
-    // Show down arrow if there are items below
-    // if (endIndex < children.size()) {
-    //     int yOffset = 0;
-    //     if(startIndex > 0) yOffset = 2*GLYPH_HEIGHT;
-    //     renderer->drawCharacter(
-    //         EPD_HEIGHT / 2 - GLYPH_WIDTH,       // x pos
-    //         lowestY-3*GLYPH_HEIGHT - yOffset,         // near bottom
-    //         8595, // ↓
-    //         true, false, 2, true
-    //     );
-    // }
+    for (size_t i = 0; i < pages.size(); i++)
+    {
+        auto& page = pages[i];
 
-    
+        for (size_t j = 0; j < page.size(); j++)
+        {
+            if (page[j] == children[selectedChildIndex])
+            {
+                // If on the first page, select its first element
+                if (i == 0 || lastElementOnPage)
+                {
+                    auto it = std::find(children.begin(), children.end(),
+                                        pages[i][0]);
+
+                    if (it != children.end())
+                        selectedChildIndex = std::distance(children.begin(), it);
+                }
+
+                // Otherwise, select the first element of the previous page
+                else
+                {
+                    int gotoIndex = 0;
+                    //if(pages[i - 1].size()>1) gotoIndex =1;
+                    auto it = std::find(children.begin(), children.end(),
+                                        pages[i - 1][gotoIndex]);
+
+                    if (it != children.end())
+                        selectedChildIndex = std::distance(children.begin(), it);
+                }
+
+                return;
+            }
+        }
+    }
 }
 
 void UIElement::renderIcon(int y, bool highlight)

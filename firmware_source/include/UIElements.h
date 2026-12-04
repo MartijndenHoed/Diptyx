@@ -97,9 +97,12 @@ class MenuElement : public UIElement {
     UIElementType getType() const override { return UIElementType::Menu; }
 
     std::vector<std::shared_ptr<UIElement>> children;
+    std::vector<std::vector<std::shared_ptr<UIElement>>> pages;
     int selectedChildIndex = 0;
     bool firstElementOnPage = false;
     bool lastElementOnPage = false;
+    void nextPage();
+    void prevPage();
     private:
 
 };

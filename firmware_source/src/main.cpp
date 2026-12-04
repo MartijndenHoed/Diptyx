@@ -488,27 +488,27 @@ void main_task(void *param) {
             ESP_LOGE(TAG, "USB MSC failed to start");
         }
 
-        vTaskDelay(10);
-        //remount the sd card
-        sd = new SDCard("/sdcard", GPIO_NUM_41, GPIO_NUM_40, GPIO_NUM_39);
+    //     vTaskDelay(10);
+    //     //remount the sd card
+    //     sd = new SDCard("/sdcard", GPIO_NUM_41, GPIO_NUM_40, GPIO_NUM_39);
 
-        //restart usb cdc:
-        tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
-        static const char* s_string_desc[] = {
-        (const char[]){0x09, 0x04}, // 0: English (0x0409)
-        "Diptyx",                // 1: Manufacturer
-        "Diptyx E-reader",         // 2: Product
-        "123456",                   // 3: Serial
-        "SD Card",                  
-        };
-    tusb_cfg.descriptor.string              = s_string_desc;
-    tusb_cfg.descriptor.string_count        = sizeof(s_string_desc) / sizeof(s_string_desc[0]);
-        ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
-        tinyusb_config_cdcacm_t acm_cfg = {
-            .cdc_port = TINYUSB_CDC_ACM_0,
-        };
-        ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm_cfg));
-        ESP_ERROR_CHECK(tinyusb_console_init(TINYUSB_CDC_ACM_0));
+    //     //restart usb cdc:
+    //     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    //     static const char* s_string_desc[] = {
+    //     (const char[]){0x09, 0x04}, // 0: English (0x0409)
+    //     "Diptyx",                // 1: Manufacturer
+    //     "Diptyx E-reader",         // 2: Product
+    //     "123456",                   // 3: Serial
+    //     "SD Card",                  
+    //     };
+    // tusb_cfg.descriptor.string              = s_string_desc;
+    // tusb_cfg.descriptor.string_count        = sizeof(s_string_desc) / sizeof(s_string_desc[0]);
+    //     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
+    //     tinyusb_config_cdcacm_t acm_cfg = {
+    //         .cdc_port = TINYUSB_CDC_ACM_0,
+    //     };
+    //     ESP_ERROR_CHECK(tinyusb_cdcacm_init(&acm_cfg));
+    //     ESP_ERROR_CHECK(tinyusb_console_init(TINYUSB_CDC_ACM_0));
 
         esp_restart(); //restart the device to init everything properly
     }
@@ -524,7 +524,7 @@ void buttonPoller(void *param) //the buttonpoller runs on a different core from 
     while(true)
     {
         Device::getInstance().pollButtons();
-        vTaskDelay(pdMS_TO_TICKS(30));
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 

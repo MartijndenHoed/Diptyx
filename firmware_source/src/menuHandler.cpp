@@ -73,6 +73,9 @@ MenuHandler::MenuHandler(Renderer *renderer)
      auto sunlightFullRefreshBox = std::make_shared<ValueElement>(renderer, std::string("Sunlight mode full refresh"),std::string("Force full refresh in sunlight mode"),
     std::vector<int> {0,1}, std::vector<std::string> {std::string("disabled"),std::string("enabled")},&(Device::getInstance().deviceSettings.sunlightFullRefresh));
 
+    auto doubleTapBox = std::make_shared<ValueElement>(renderer, std::string("DOuble press in menus"),std::string("Double press up or down in menus to quickly navigate"),
+    std::vector<int> {0,1}, std::vector<std::string> {std::string("disabled"),std::string("enabled")},&(Device::getInstance().deviceSettings.doubleTapActive));
+
     auto standbyShutdownBox = std::make_shared<ValueElement>(renderer, std::string("Shutdown timer"),std::string("Shutdown after long standby"),
     std::vector<int> {0,1,2,3,7,14,21,28}, std::vector<std::string> {std::string("disabled"),std::string("1 day"),std::string("2 days"),std::string("3 days"),std::string("1 week"),std::string("2 weeks"),std::string("3 weeks"),std::string("4 weeks")},&(Device::getInstance().deviceSettings.standbyShutdown));
 
@@ -115,13 +118,13 @@ MenuHandler::MenuHandler(Renderer *renderer)
     auto versionButton = std::make_shared<ActionElement>(
     renderer,
     "Firmware version",
-    "Review firmware version and patch notes",
+    "Review current firmware version",
     []() {
     //    Device::getInstance().state = Device::State::simpleReader;
     //     Device::getInstance().activeBookPath = "firmwareVersion.epub";
     //     Device::getInstance().simpleReader->init("firmwareVersion.epub",Device::getInstance().renderer);
     //     Device::getInstance().saveAppState();
-    Device::getInstance().notificationHandler->drawNotification("Firmware version: 1.1.2");
+    Device::getInstance().notificationHandler->drawNotification("Firmware version: 1.2.0");
     vTaskDelay(pdMS_TO_TICKS(1000));
     Device::getInstance().menuHandler->drawMenu();
     }
@@ -239,6 +242,7 @@ auto fileTransferButton = std::make_shared<ActionElement>(
     readSettingsMenu->addChild(restoreBookSettingsButton);
     deviceSettingsMenu->addChild(buzzerBox);
     deviceSettingsMenu->addChild(buzzerIntensityBox);
+    deviceSettingsMenu->addChild(doubleTapBox);
     deviceSettingsMenu->addChild(nightModeBox);
     deviceSettingsMenu->addChild(sunlightModeBox);
     deviceSettingsMenu->addChild(standbyTimeoutBox);
@@ -284,6 +288,7 @@ void MenuHandler::upButtonAction() //all this type checking is kinda crazy, and 
             menu->selectedChildIndex--;
             if(menu->firstElementOnPage) renderer->epd.forceRefresh();
             else renderer->epd.partialUpdatesRemaining[1] = 10;
+            Device::getInstance().monitorDoubleTap(ARROW_UP_BUTTON);
             drawMenu();
             //if(!this->buzzDisabled) Device::buzz();
         }
@@ -322,10 +327,37 @@ void MenuHandler::downButtonAction()
             if(menu->lastElementOnPage) renderer->epd.forceRefresh();
             else renderer->epd.partialUpdatesRemaining[1] = 8;
             menu->selectedChildIndex++;
+            Device::getInstance().monitorDoubleTap(ARROW_DOWN_BUTTON);
             drawMenu();
             //if(!this->buzzDisabled) Device::buzz();
         }
     }
+}
+
+void MenuHandler::doubleTapDownAction()
+{
+if (auto menu = std::static_pointer_cast<MenuElement>(currentElement)) {
+            //renderer->epd.forceRefresh();
+            //menu->selectedChildIndex+=7;
+            //if(menu->selectedChildIndex>=menu->children.size()) menu->selectedChildIndex=menu->children.size()-1;
+            //if(menu->firstElementOnPage && menu->selectedChildIndex>0) menu->selectedChildIndex-=1;
+            menu->nextPage();
+            drawMenu();
+}
+
+}
+
+void MenuHandler::doubleTapUpAction()
+{
+    if (auto menu = std::static_pointer_cast<MenuElement>(currentElement)) {
+                //renderer->epd.forceRefresh();
+                //menu->selectedChildIndex-=7;
+                //if(menu->selectedChildIndex<0) menu->selectedChildIndex=0;
+                //if(menu->lastElementOnPage && menu->selectedChildIndex<menu->children.size()-1) menu->selectedChildIndex+=1;
+                menu->prevPage();
+                drawMenu();
+    }
+    
 }
 
 void MenuHandler::middleButtonAction()
@@ -749,9 +781,9 @@ void MenuHandler::updateFont()
 }
 
 void MenuHandler::drawMenu()
-{ESP_LOGI("MenuHandler", "Draw menu called");
+{   ESP_LOGI("MenuHandler", "Draw menu called");
     Device::getInstance().clearButtonLatches();
-    Device::getInstance().setLatchTimeOut(200000);
+    Device::getInstance().setLatchTimeOut(100000);
     //this->displayIdleCallbackReturn = nullptr;
     renderer->framebuffer = this->leftPageFrameBuffer;
     std::static_pointer_cast<MenuElement>(currentElement)->renderElement();
@@ -773,8 +805,27 @@ void MenuHandler::drawMenu()
     if(Device::getInstance().buttonLatchedStates[MIDDLE_BUTTON]) {middleButtonAction(); return;}
     if(Device::getInstance().buttonLatchedStates[PAGE_RIGHT_BUTTON]) {rightPageAction(); return;}
     if(Device::getInstance().buttonLatchedStates[PAGE_LEFT_BUTTON]) {leftPageAction(); return;}
-    if(Device::getInstance().buttonLatchedStates[ARROW_DOWN_BUTTON]) {downButtonAction(); return;}
-    if(Device::getInstance().buttonLatchedStates[ARROW_UP_BUTTON]) {upButtonAction(); return;}
+    if(Device::getInstance().buttonLatchedStates[ARROW_DOWN_BUTTON]) {
+        if(Device::getInstance().doubleTapDetected)
+        {
+            Device::getInstance().clearDoubleTap();
+            doubleTapDownAction(); return;
+        }
+        
+        else{
+            Device::getInstance().clearDoubleTap();
+            downButtonAction(); return;
+        }}
+    if(Device::getInstance().buttonLatchedStates[ARROW_UP_BUTTON]) {
+        if(Device::getInstance().doubleTapDetected)
+        {
+            Device::getInstance().clearDoubleTap();
+            doubleTapUpAction(); return;
+        }
+        else{
+            Device::getInstance().clearDoubleTap();
+        upButtonAction(); return;
+        }}
 }
 
 void MenuHandler::drawValuePartial()

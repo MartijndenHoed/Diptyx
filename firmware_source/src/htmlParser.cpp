@@ -113,6 +113,7 @@ bool HtmlParser::VisitEnter(const tinyxml2::XMLElement &element, const tinyxml2:
 
         ESP_LOGI(TAG, "loading image: %s", src);
         Image image = Image(imagePath,epub->get_path());
+        image.zip = this->zip;
         bool drawPage = (this->currentPage==this->targetPage || this->currentPage==this->targetPage+1);
         if(!drawPage && indexingMode == false)
         {
@@ -183,6 +184,7 @@ bool HtmlParser::VisitEnter(const tinyxml2::XMLElement &element, const tinyxml2:
         this->epub->get_base_path()      // EPUB root path
         );
         Image image = Image(imagePath,epub->get_path());
+        image.zip = this->zip;
         bool drawPage = (this->currentPage==this->targetPage || this->currentPage==this->targetPage+1);
         if(drawPage) imagePresentOnPage=true;
 
@@ -311,9 +313,9 @@ bool HtmlParser::VisitEnter(const tinyxml2::XMLElement &element, const tinyxml2:
     else if (matches(tag_name, LINK_TAGS))
   {
     const char *rel = element.Attribute("rel");
-    ESP_LOGI(TAG, "link found in chapter: %s",rel);
     if (rel)
     {
+      ESP_LOGI(TAG, "link found in chapter: %s",rel);
         if(strcmp(rel,"stylesheet")==0)
         {
           const char *href = element.Attribute("href");

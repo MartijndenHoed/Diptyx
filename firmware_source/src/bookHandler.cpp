@@ -21,7 +21,7 @@ bool checkValidFileExtension(const char *filename) {
     }
 
     const char *ext = strrchr(filename, '.');
-    return ext && (strcasecmp(ext, ".epub") == 0 || strcasecmp(ext, ".txt")==0);
+    return ext && (strcasecmp(ext, ".epub") == 0 || strcasecmp(ext, ".txt")==0 || strcasecmp(ext, ".cbz")==0);
 }
 
 

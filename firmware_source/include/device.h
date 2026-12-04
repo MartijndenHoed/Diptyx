@@ -50,6 +50,7 @@ public:
         int sunlightFullRefresh = 0;
         int vcomLeft = 23;
         int vcomRight = 23;
+        int doubleTapActive = 1;
         BookSortingMethod bookSortingMethod = BookSortingMethod::Author;
     };
 
@@ -122,7 +123,29 @@ public:
         gpio_hold_dis(GPIO_NUM_38); //disable the hold on the power pin
         gpio_set_level(GPIO_NUM_38, 0); //set the led and power to low
         gpio_set_level(GPIO_NUM_48, 0);
-        vTaskDelay(100000); //and now wait until the user releases the power button
+        while(gpio_get_level(GPIO_NUM_42)) //this loops if the button is still being pressed
+        {
+            vTaskDelay(1);
+        }
+        vTaskDelay(pdMS_TO_TICKS(500));
+        while(!gpio_get_level(GPIO_NUM_42)) //this loops when the button has been released
+        {
+            vTaskDelay(1);
+        }
+        int pressTimer = 0;
+        while(true) //if the on button is now pressed and held again, then we reboot
+        {
+            if(gpio_get_level(GPIO_NUM_42))
+            {
+                pressTimer += 10;
+            }
+            if(pressTimer>=500)
+            {
+                esp_restart();
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        
     };
     void saveAppState();
     void loadAppState();
@@ -132,6 +155,12 @@ public:
     void clearButtonLatches();
     void setLatchTimeOut(int duration);
     void pollButtons();
+    void monitorDoubleTap(int buttonPin);
+    void clearDoubleTap();
+    volatile bool monitoringDoubleTap = false;
+    volatile int doubleTapPin = 0;
+    int doubleTapStart = 0;
+    volatile bool doubleTapDetected = false;
     volatile int latchTimeOut = 0;
 
     //Book* recentBook = nullptr;

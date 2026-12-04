@@ -14,6 +14,7 @@
 #include "styleHandler.h"
 #include <string_view>
 #include "bookHandler.h"
+#include "ZipFile.h"
 
 enum Encoding {
     UTF8,
@@ -62,4 +63,5 @@ public:
     std::vector<Book::BookMark> bookMarks; //list of bookmarks for bookmark retention
     std::vector<Style> styleHierarchy; //the hierarchical list of styles
     std::vector<Book::cachedImage> cachedImages;
+    ZipFile* zip = nullptr;
 };

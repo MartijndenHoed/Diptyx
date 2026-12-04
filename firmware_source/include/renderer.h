@@ -42,13 +42,14 @@ public:
     void drawUpArrow(int xCenter, int yCenter, int armLength, int height, int thickness, bool ink);
     int drawCharacter(int x, int y, int UTF8Index, bool bold=false,bool italics=false,int size=1,bool color = true, bool uniFont = true);
     void drawText(int x, int y, int* text, int text_length, int size, bool* boldMask=nullptr,bool* italicsMask=nullptr);
+    void drawText(int x, int y, int* text, int text_length, int size, bool* boldMask=nullptr,bool* italicsMask=nullptr,bool color=true);
     void drawText(int x, int y, int* text, int text_length, int size, bool bold,bool italics);
     void drawString(int x, int y, std::string utf8String, int size, bool bold,bool italics,bool color = true);
     void drawString(int x, int y, std::vector<int> intArray,int size, std::vector<int> boldMask,std::vector<int> italicsMask,bool color = true, bool uniFont = true);
     void drawPageOverlay(unsigned char* framebuffer,int currentPage,int totalPages);
     void drawVoltage(unsigned char* framebuffer,float voltage);
     void drawBattery(unsigned char* framebuffer,int level);
-    void drawImage(Image image, int x, int y);
+    void drawImage(Image& image, int x, int y);
     void drawBookMark(unsigned char* framebuffer,bool value);
     void drawProgressBar(int y,int length,int percent);
     void clearScreenBuffer(void);

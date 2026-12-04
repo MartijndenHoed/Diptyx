@@ -21,7 +21,7 @@ static std::string decodePercent20(const char* s) {
     return out;
 }
 
-bool EpubParser::find_content_opf_file(ZipFile &zip, std::string &content_opf_file)
+bool EpubParser::find_content_opf_file(std::string &content_opf_file)
 {
   // open up the meta data to find where the content.opf file lives
   char *meta_info = (char *)zip.read_file_to_memory("META-INF/container.xml");
@@ -118,7 +118,7 @@ std::string normalise_path(const std::string &path)
   return result;
 }
 
-bool EpubParser::parse_content_opf(ZipFile &zip, std::string &content_opf_file)
+bool EpubParser::parse_content_opf(std::string &content_opf_file)
 {
   // read in the content.opf file and parse it
   char *contents = (char *)zip.read_file_to_memory(content_opf_file.c_str());
@@ -289,7 +289,7 @@ while (cover)
   return true;
 }
 
-bool EpubParser::parse_toc_ncx_file(ZipFile &zip)
+bool EpubParser::parse_toc_ncx_file()
 {
     // The ncx file should have been specified in the content.opf file
     if (m_toc_ncx_item.empty())
@@ -398,7 +398,7 @@ bool EpubParser::parse_toc_ncx_file(ZipFile &zip)
     return true;
 }
 
-bool EpubParser::parse_nav_file(ZipFile &zip)
+bool EpubParser::parse_nav_file()
 {
     // The nav file should have been specified in the content.opf file
     if (m_nav_item.empty())
@@ -552,7 +552,7 @@ bool EpubParser::parse_nav_file(ZipFile &zip)
 
 EpubParser::EpubParser(const std::string &path)
     : FileParser(path),
-      m_path(path)
+      m_path(path),zip(m_path.c_str())
 {
 }
 
@@ -561,29 +561,28 @@ bool EpubParser::load(Book *activeBook)
 {
   ESP_LOGE(TAG, "loading EPUB: %s", m_path.c_str());
   this->activeBook = activeBook;
-  ZipFile zip(m_path.c_str());
   ESP_LOGE(TAG, "loading EPUB: %s", m_path.c_str());
   std::string content_opf_file;
-  if (!find_content_opf_file(zip, content_opf_file))
+  if (!find_content_opf_file(content_opf_file))
   {
     return false;
   }
   // get the base path for the content
   m_base_path = content_opf_file.substr(0, content_opf_file.find_last_of('/') + 1);
-  if (!parse_content_opf(zip, content_opf_file))
+  if (!parse_content_opf(content_opf_file))
   {
     return false;
   }
   if(!m_toc_ncx_item.empty())
   {
-    if (!parse_toc_ncx_file(zip))
+    if (!parse_toc_ncx_file())
     {
       return false;
     }
   }
   else if(!m_nav_item.empty())
   {
-    if (!parse_nav_file(zip))
+    if (!parse_nav_file())
     {
       return false;
     }
@@ -644,6 +643,7 @@ bool EpubParser::renderPageToBuffers(int pageNumber, unsigned char *leftScreenBu
         HtmlParser *parser = nullptr;
         parser = new HtmlParser(html, strlen(html), currentChapterPath,currentPageInChapter,this,leftScreenBuffer,rightScreenBuffer);
         parser->cachedImages = activeBook->cachedImages;
+        parser->zip = &(this->zip);
         parser->parse();
         pageElementIndex[pageCacheIndex] = parser->currentElementIndex;
         pageChapterIndex[pageCacheIndex] = currentChapter;
@@ -682,6 +682,7 @@ bool EpubParser::indexChapters()
             HtmlParser *parser = nullptr;
             ESP_LOGI(TAG, "render Chapter: %s", currentChapterPath.c_str());
             parser = new HtmlParser(html, strlen(html), currentChapterPath,-2,this,nullptr,nullptr);
+            parser->zip = &(this->zip);
             parser->indexingMode = true;
             parser->currentChapterIndex = i;
             parser->currentChapterStartPageIndex = activeBook->totalPageCount;
@@ -750,7 +751,6 @@ const std::string &EpubParser::get_cover_image_item()
 
 uint8_t *EpubParser::get_item_contents(const std::string &item_href, size_t *size)
 {
-  ZipFile zip(m_path.c_str());
   std::string path = normalise_path(item_href);
   auto content = zip.read_file_to_memory(path.c_str(), size);
   if (!content)
