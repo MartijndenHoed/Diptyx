@@ -1,4 +1,5 @@
 #include "UIElements.h"
+#include <algorithm>
 #include "device.h"
 
 void MenuElement::renderElement()
@@ -185,7 +186,9 @@ void MenuElement::renderIcon(int y, bool highlight)
 
 void BookElement::renderIcon(int y, bool highlight)
 {
-    if(!Device::getInstance().deviceSettings.showPagePercentage) this->elementDescription = (book->totalPageCount > 0 ? std::to_string((100*(book->currentPage))/(book->totalPageCount-2)) + "%" : "?%");
+    // The last spread starts two pages before the end, so it counts as 100%; a book of one
+    // spread or less is divided by 1 rather than by zero or a negative count.
+    if(!Device::getInstance().deviceSettings.showPagePercentage) this->elementDescription = (book->totalPageCount > 0 ? std::to_string((100*(book->currentPage))/std::max(1, book->totalPageCount-2)) + "%" : "?%");
     else this->elementDescription = std::to_string(book->currentPage+1) + "/" +
                     (book->totalPageCount > 0 ? std::to_string(book->totalPageCount) : "?");
     this->elementExtraDescription = book->favorite?std::string("❤"):std::string("");
@@ -205,7 +208,7 @@ void RecentBookElement::renderIcon(int y, bool highlight)
     {
         this->elementName = "Recently opened";
         this->elementDescription = book->title.substr(0, 52);
-        if(!Device::getInstance().deviceSettings.showPagePercentage) this->elementExtraDescription = (book->totalPageCount > 0 ? std::to_string((100*(book->currentPage))/(book->totalPageCount-2)) + "%" : "?%");
+        if(!Device::getInstance().deviceSettings.showPagePercentage) this->elementExtraDescription = (book->totalPageCount > 0 ? std::to_string((100*(book->currentPage))/std::max(1, book->totalPageCount-2)) + "%" : "?%");
         else this->elementExtraDescription = std::to_string(book->currentPage+1) + "/" +
                     (book->totalPageCount > 0 ? std::to_string(book->totalPageCount) : "?"); 
     }
