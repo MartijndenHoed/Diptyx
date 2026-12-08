@@ -59,6 +59,10 @@ public:
     int currentPageElementIndex = 0;
     int currentPageChapterIndex = 0;
     bool badParse = false;
+    // a fingerprint of what the parse depended on: the firmware
+    // build, file size and mod time. If any of these change,
+    // re-try parsing the book.
+    std::string parseFingerprint;
     bool favorite = false;
     int wordCount = 0;
     std::vector<int> chapterPageCounts;

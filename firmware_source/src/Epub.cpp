@@ -222,7 +222,9 @@ while (cover)
   // create a mapping from id to file name
   auto item = manifest->FirstChildElementIgnoreNamespace("item");
   std::map<std::string, std::string> items;
-  std::string tocID;
+  // EPUB 2 names the NCX in the spine's toc attribute, which many books omit. Without it,
+  // the NCX is found by its media type.
+  std::string ncxByMediaType;
 
   while (item)
   {
@@ -241,11 +243,18 @@ while (cover)
     // }
     items[item_id] = href;
 
-    const char* value = item->Attribute("properties");
-
-    if (value && strcmp(value,"nav")==0)
+    const char* mediaType = item->Attribute("media-type");
+    if (mediaType && strcmp(mediaType, "application/x-dtbncx+xml") == 0 && ncxByMediaType.empty())
     {
-        m_nav_item = href;
+        ncxByMediaType = href;
+    }
+
+    // The properties attribute is a space-separated list, such as "nav scripted".
+    const char* value = item->Attribute("properties");
+    if (value)
+    {
+        std::string properties = std::string(" ") + value + " ";
+        if (properties.find(" nav ") != std::string::npos) m_nav_item = href;
     }
 
     item = item->NextSiblingElementIgnoreNamespace("item");
@@ -269,9 +278,9 @@ while (cover)
           m_toc_ncx_item = it->second;
       }
   }
-  else
+  if (m_toc_ncx_item.empty())
   {
-    ESP_LOGE(TAG, "Missing toc attribute");
+    m_toc_ncx_item = ncxByMediaType;
   }
   
   // read the spine
@@ -573,24 +582,27 @@ bool EpubParser::load(Book *activeBook)
   {
     return false;
   }
-  if(!m_toc_ncx_item.empty())
+  if (m_spine.empty())
   {
-    if (!parse_toc_ncx_file())
-    {
-      return false;
-    }
-  }
-  else if(!m_nav_item.empty())
-  {
-    if (!parse_nav_file())
-    {
-      return false;
-    }
-  }
-  else 
-  {
-    ESP_LOGE(TAG, "No ncx or nav file specified");
+    ESP_LOGE(TAG, "Empty spine");
     return false;
+  }
+  // The table of contents is only used for navigation, so a book without a usable one
+  // still opens, with an empty chapter list.
+  bool tocParsed = false;
+  if (!m_toc_ncx_item.empty())
+  {
+    tocParsed = parse_toc_ncx_file();
+  }
+  if (!tocParsed && !m_nav_item.empty())
+  {
+    m_toc.clear();
+    tocParsed = parse_nav_file();
+  }
+  if (!tocParsed)
+  {
+    m_toc.clear();
+    ESP_LOGW(TAG, "No usable table of contents in %s", m_path.c_str());
   }
   activeBook->author = get_author();
   activeBook->title = get_title();
