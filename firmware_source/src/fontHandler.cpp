@@ -89,7 +89,7 @@ int FontHandler::getLeftBearing(int index)
 int FontHandler::getShiftUp(int index)
 {
     if(uniFontEnabled) return 0;
-    return shiftup[index];
+    return shiftup[index]+currentFont.shiftUpAll;
     //return 0;
 }
 

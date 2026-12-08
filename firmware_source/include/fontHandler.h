@@ -60,7 +60,7 @@ public:
     std::vector<uint8_t> rightBearing;
     std::vector<uint8_t> leftBearing;
     std::vector<int8_t> shiftup;
-    std::vector<uint16_t> bitmapMap;
+    std::vector<uint32_t> bitmapMap;
     std::vector<char> bitmap;
 
     std::vector <font> fonts;
