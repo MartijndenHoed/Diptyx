@@ -338,11 +338,13 @@ void Device::clearDoubleTap()
 void Device::pollButtons()
 {
     for (int i = 0; i < NUM_BUTTONS; i++) {
-        bool buttonPress = false;
-        if(!gpio_get_level(button_pins[i]) && !buttonStates[button_pins[i]]) buttonPress=true;
+        // A press while presses are held back is kept, and latched once the hold ends.
+        if(!gpio_get_level(button_pins[i]) && !buttonStates[button_pins[i]]) buttonPressHeld[button_pins[i]] = true;
         buttonStates[button_pins[i]] = !gpio_get_level(button_pins[i]);
-        if(buttonPress && int(esp_timer_get_time())>this->latchTimeOut)
+        bool buttonPress = buttonPressHeld[button_pins[i]] && esp_timer_get_time() > latchTimeOut;
+        if(buttonPress)
         {
+            buttonPressHeld[button_pins[i]] = false;
             //if(buttonLatchedStates[button_pins[i]]==false) buzz();
             int time = esp_timer_get_time();
             if(monitoringDoubleTap && button_pins[i]==doubleTapPin && time-doubleTapStart < 300000 && Device::getInstance().deviceSettings.doubleTapActive) 
@@ -370,10 +372,13 @@ void Device::pollButtons()
 
 void Device::setLatchTimeOut(int duration)
 {
-    //ESP_LOGI("Device", "Setting Latch Timeout");
-    this->latchTimeOut = int(esp_timer_get_time()) + duration;
-    //ESP_LOGI("Device", "current Time: %d", int(esp_timer_get_time()));
-    //ESP_LOGI("Device", "set Time: %d", latchTimeOut);
+    int64_t until = esp_timer_get_time() + duration;
+    if (until > latchTimeOut) latchTimeOut = until;
+}
+
+void Device::resetLatchTimeOut(int duration)
+{
+    latchTimeOut = esp_timer_get_time() + duration;
 }
 
 void Device::displayOffScreen(std::string message)

@@ -255,8 +255,8 @@ void main_task(void *param) {
         {
             esp_sleep_enable_timer_wakeup(displayTimeOut*1000000 + 100000); //if the displays are powered on, we will wakeup  in 10 seconds to turn them off
         }
+        Device::getInstance().resetLatchTimeOut(10000);
         Device::getInstance().clearButtonLatches();
-        Device::getInstance().setLatchTimeOut(10000);
         if(!gpio_get_level(GPIO_NUM_16)) //if usb is not connected we go into light sleep
         {
             esp_light_sleep_start();
@@ -266,6 +266,9 @@ void main_task(void *param) {
 
         vTaskDelay(pdMS_TO_TICKS(20)); //short delay for debouncing
         device.pollButtons();
+        // Presses made while the actions below run are held back until the latches they
+        // act on are cleared, then latched for the next pass.
+        device.setLatchTimeOut(INT32_MAX);
 
         if (esp_timer_get_time() - renderer->epd.DisplayPowerTimer > displayTimeOut*1000000 && renderer->epd.displaysPoweredOn) //check if we wake up because the displays were still on
         {

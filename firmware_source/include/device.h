@@ -100,6 +100,8 @@ public:
     
     volatile int buttonStates[7] = {0};
     volatile int buttonLatchedStates[7] = {0};
+    // A press seen while presses were held back (the latch timeout), latched once it ends.
+    volatile bool buttonPressHeld[7] = {false};
 
     // // Example methods
     // void turnOn() { state = State::Active; }
@@ -153,7 +155,11 @@ public:
     void displayOffScreen(std::string message);
     void configureButtons();
     void clearButtonLatches();
+    // Hold back new presses for duration microseconds; they are latched when it ends. A
+    // longer hold already in place is kept.
     void setLatchTimeOut(int duration);
+    // Hold back presses for duration microseconds from now, ending any longer hold.
+    void resetLatchTimeOut(int duration);
     void pollButtons();
     void monitorDoubleTap(int buttonPin);
     void clearDoubleTap();
@@ -161,7 +167,7 @@ public:
     volatile int doubleTapPin = 0;
     int doubleTapStart = 0;
     volatile bool doubleTapDetected = false;
-    volatile int latchTimeOut = 0;
+    volatile int64_t latchTimeOut = 0; // microseconds since boot
 
     //Book* recentBook = nullptr;
     //std::string recentBookPath;
